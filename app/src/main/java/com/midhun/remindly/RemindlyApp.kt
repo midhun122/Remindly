@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.midhun.remindly.alarm.AlarmPermissions
 import com.midhun.remindly.alarm.ReminderAlarms
+import com.midhun.remindly.data.Recurrence
 import com.midhun.remindly.data.Reminder
 import com.midhun.remindly.data.ReminderMode
 import com.midhun.remindly.data.RemindlyStore
@@ -286,10 +287,15 @@ private fun RemindlyScaffold(
             existing = existing,
             now = now,
             onDismiss = { editor = null },
-            onSave = { title, triggerAt, mode: ReminderMode ->
+            onSave = { title, triggerAt, mode: ReminderMode, recurrence: Recurrence ->
                 if (existing == null) {
                     update { list ->
-                        list + Reminder(title = title, triggerAtMillis = triggerAt, mode = mode)
+                        list + Reminder(
+                            title = title,
+                            triggerAtMillis = triggerAt,
+                            mode = mode,
+                            recurrence = recurrence
+                        )
                     }
                 } else {
                     update { list ->
@@ -299,7 +305,8 @@ private fun RemindlyScaffold(
                                     title = title,
                                     triggerAtMillis = triggerAt,
                                     mode = mode,
-                                    silencedUntilMillis = null
+                                    silencedUntilMillis = null,
+                                    recurrence = recurrence
                                 )
                             } else {
                                 it

@@ -25,5 +25,7 @@ data class Reminder(
      * End of the silent grace period after the user pressed Silence. While this is in the future
      * the reminder stays out of Missed, and the notification stays silent. Null = no grace period.
      */
-    val silencedUntilMillis: Long? = null
+    val silencedUntilMillis: Long? = null,
+    /** How this reminder repeats. Defaults to a one-time reminder. */
+    val recurrence: Recurrence = Recurrence.None
 )

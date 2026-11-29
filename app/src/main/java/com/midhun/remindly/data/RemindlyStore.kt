@@ -7,9 +7,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 
 private val Context.remindlyDataStore by preferencesDataStore(name = "remindly")
 
@@ -38,7 +35,7 @@ class RemindlyStore(context: Context) {
     }
 
     val reminders: Flow<List<Reminder>> = dataStore.data
-        .map { prefs -> decode(prefs[REMINDERS_KEY]) }
+        .map { prefs -> ReminderJson.decode(prefs[REMINDERS_KEY]) }
         .distinctUntilChanged()
 
     /**
@@ -49,51 +46,11 @@ class RemindlyStore(context: Context) {
         var before: List<Reminder> = emptyList()
         var after: List<Reminder> = emptyList()
         dataStore.edit { prefs ->
-            before = decode(prefs[REMINDERS_KEY])
+            before = ReminderJson.decode(prefs[REMINDERS_KEY])
             after = transform(before)
-            prefs[REMINDERS_KEY] = encode(after)
+            prefs[REMINDERS_KEY] = ReminderJson.encode(after)
         }
         return ReminderChange(before, after)
-    }
-
-    private fun decode(raw: String?): List<Reminder> {
-        if (raw == null) return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            List(array.length()) { i ->
-                val o = array.getJSONObject(i)
-                Reminder(
-                    id = o.getString("id"),
-                    title = o.getString("title"),
-                    triggerAtMillis = o.getLong("at"),
-                    completed = o.optBoolean("done", false),
-                    mode = ReminderMode.entries.firstOrNull { it.name == o.optString("mode") }
-                        ?: ReminderMode.ALARM,
-                    silencedUntilMillis = if (o.has("silencedUntil") && !o.isNull("silencedUntil")) {
-                        o.getLong("silencedUntil")
-                    } else {
-                        null
-                    }
-                )
-            }
-        } catch (e: JSONException) {
-            emptyList()
-        }
-    }
-
-    private fun encode(list: List<Reminder>): String {
-        val array = JSONArray()
-        list.forEach { r ->
-            val o = JSONObject()
-                .put("id", r.id)
-                .put("title", r.title)
-                .put("at", r.triggerAtMillis)
-                .put("done", r.completed)
-                .put("mode", r.mode.name)
-            r.silencedUntilMillis?.let { o.put("silencedUntil", it) }
-            array.put(o)
-        }
-        return array.toString()
     }
 
     private companion object {

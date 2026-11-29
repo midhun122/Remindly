@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Event
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.midhun.remindly.data.Recurrence
 import com.midhun.remindly.data.Reminder
 import com.midhun.remindly.data.ReminderMode
 import com.midhun.remindly.util.dayLabel
@@ -84,7 +86,7 @@ fun ReminderSheet(
     existing: Reminder?,
     now: Long,
     onDismiss: () -> Unit,
-    onSave: (title: String, triggerAtMillis: Long, mode: ReminderMode) -> Unit,
+    onSave: (title: String, triggerAtMillis: Long, mode: ReminderMode, recurrence: Recurrence) -> Unit,
     onDelete: (() -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
@@ -104,12 +106,27 @@ fun ReminderSheet(
         )
     }
     var mode by remember { mutableStateOf(existing?.mode ?: ReminderMode.ALARM) }
+    // Editing starts from the saved repeat settings; new reminders default to "Does not repeat".
+    var recurrence by remember { mutableStateOf(existing?.recurrence ?: Recurrence.None) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
+    val weeklyNeedsDay = recurrence is Recurrence.Weekly &&
+        (recurrence as Recurrence.Weekly).daysOfWeek.isEmpty()
     val isPast = dateTime.toEpochMillis() <= now
-    val canSave = title.isNotBlank() && (!isPast || existing?.completed == true)
-    val save = { if (canSave) onSave(title.trim(), dateTime.toEpochMillis(), mode) }
+    val canSave = title.isNotBlank() &&
+        (!isPast || existing?.completed == true) &&
+        !weeklyNeedsDay
+    val save = {
+        if (canSave) {
+            // Monthly is tied to the picked date, so refresh its day before storing it.
+            val toSave = when (recurrence) {
+                is Recurrence.Monthly -> Recurrence.Monthly(dateTime.dayOfMonth)
+                else -> recurrence
+            }
+            onSave(title.trim(), dateTime.toEpochMillis(), mode, toSave)
+        }
+    }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -125,6 +142,7 @@ fun ReminderSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp)
                 .navigationBarsPadding()
@@ -211,6 +229,20 @@ fun ReminderSheet(
             }
 
             AlertModeSelector(selected = mode, onSelect = { mode = it })
+
+            RepeatSelector(
+                recurrence = recurrence,
+                dateTime = dateTime,
+                now = now,
+                onSelect = { recurrence = it }
+            )
+            if (weeklyNeedsDay) {
+                Text(
+                    text = "Choose at least one day for a weekly reminder.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.error
+                )
+            }
 
             if (isPast && existing?.completed != true) {
                 Text(
