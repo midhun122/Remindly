@@ -15,10 +15,16 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            // ACTION_TIME_CHANGED is the constant for android.intent.action.TIME_SET, which is
+            // what the manifest registers.
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
-            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                 AlarmScheduler.rescheduleAll(context)
+                // Silence expiries are deliberately not kept in AlarmStorage, so restore them from
+                // the saved reminders instead.
+                ReminderActions.restoreSilenceExpiries(context)
+            }
         }
     }
 }

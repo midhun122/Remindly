@@ -121,7 +121,12 @@ private fun RemindlyScaffold(
 
     val missed = remember(reminders, now) {
         reminders
-            .filter { !it.completed && it.triggerAtMillis < now }
+            // A silenced alarm stays out of Missed until its silent grace period ends.
+            .filter {
+                !it.completed &&
+                    it.triggerAtMillis < now &&
+                    (it.silencedUntilMillis ?: 0L) <= now
+            }
             .sortedBy { it.triggerAtMillis }
     }
     val todayList = remember(reminders, now) {
@@ -158,12 +163,25 @@ private fun RemindlyScaffold(
     }
 
     fun toggle(target: Reminder) = update { list ->
-        list.map { if (it.id == target.id) it.copy(completed = !it.completed) else it }
+        list.map {
+            if (it.id == target.id) {
+                it.copy(completed = !it.completed, silencedUntilMillis = null)
+            } else {
+                it
+            }
+        }
     }
 
     fun snooze(target: Reminder) = update { list ->
         list.map {
-            if (it.id == target.id) it.copy(triggerAtMillis = it.triggerAtMillis + SNOOZE_MILLIS) else it
+            if (it.id == target.id) {
+                it.copy(
+                    triggerAtMillis = it.triggerAtMillis + SNOOZE_MILLIS,
+                    silencedUntilMillis = null
+                )
+            } else {
+                it
+            }
         }
     }
 
@@ -277,7 +295,12 @@ private fun RemindlyScaffold(
                     update { list ->
                         list.map {
                             if (it.id == existing.id) {
-                                it.copy(title = title, triggerAtMillis = triggerAt, mode = mode)
+                                it.copy(
+                                    title = title,
+                                    triggerAtMillis = triggerAt,
+                                    mode = mode,
+                                    silencedUntilMillis = null
+                                )
                             } else {
                                 it
                             }

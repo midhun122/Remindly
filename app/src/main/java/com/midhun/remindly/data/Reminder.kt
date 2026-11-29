@@ -20,5 +20,10 @@ data class Reminder(
     val title: String,
     val triggerAtMillis: Long,
     val completed: Boolean = false,
-    val mode: ReminderMode = ReminderMode.ALARM
+    val mode: ReminderMode = ReminderMode.ALARM,
+    /**
+     * End of the silent grace period after the user pressed Silence. While this is in the future
+     * the reminder stays out of Missed, and the notification stays silent. Null = no grace period.
+     */
+    val silencedUntilMillis: Long? = null
 )

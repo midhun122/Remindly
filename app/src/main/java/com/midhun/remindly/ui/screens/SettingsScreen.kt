@@ -1,5 +1,11 @@
 package com.midhun.remindly.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,16 +32,23 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.midhun.remindly.alarm.AlarmSound
 import com.midhun.remindly.data.ThemeMode
 import com.midhun.remindly.ui.components.AlarmCheckCard
 import com.midhun.remindly.ui.components.ScreenTitle
@@ -88,6 +101,10 @@ fun SettingsScreen(
         }
 
         item {
+            AlarmSoundSetting()
+        }
+
+        item {
             SettingRow(
                 icon = Icons.Outlined.Info,
                 title = "About Remindly",
@@ -95,6 +112,81 @@ fun SettingsScreen(
                 tag = null
             )
         }
+    }
+}
+
+/** Lets the user keep the phone's alarm tone or pick a custom one with the system ringtone picker. */
+@Composable
+private fun AlarmSoundSetting() {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var customUri by remember { mutableStateOf(AlarmSound.customUri(context)?.toString()) }
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val uri: Uri? = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            AlarmSound.save(context, uri)
+            customUri = uri?.toString()
+        }
+    }
+
+    val soundName = if (customUri == null) {
+        "Device default alarm sound"
+    } else {
+        RingtoneManager.getRingtone(context, Uri.parse(customUri))?.getTitle(context)
+            ?: "Custom sound"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardSurface()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Alarm sound",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onSurface
+        )
+        Text(
+            text = "Playing: $soundName",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose alarm sound")
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    customUri?.let {
+                        intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it))
+                    }
+                    picker.launch(intent)
+                }
+            ) {
+                Text("Choose custom sound", style = MaterialTheme.typography.labelLarge)
+            }
+            if (customUri != null) {
+                TextButton(onClick = {
+                    AlarmSound.save(context, null)
+                    customUri = null
+                }) {
+                    Text("Use device default", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        Text(
+            text = "If a sound cannot be played, Remindly falls back to the device default and then to its own alarm sound.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
+        )
     }
 }
 

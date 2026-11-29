@@ -68,7 +68,12 @@ class RemindlyStore(context: Context) {
                     triggerAtMillis = o.getLong("at"),
                     completed = o.optBoolean("done", false),
                     mode = ReminderMode.entries.firstOrNull { it.name == o.optString("mode") }
-                        ?: ReminderMode.ALARM
+                        ?: ReminderMode.ALARM,
+                    silencedUntilMillis = if (o.has("silencedUntil") && !o.isNull("silencedUntil")) {
+                        o.getLong("silencedUntil")
+                    } else {
+                        null
+                    }
                 )
             }
         } catch (e: JSONException) {
@@ -79,14 +84,14 @@ class RemindlyStore(context: Context) {
     private fun encode(list: List<Reminder>): String {
         val array = JSONArray()
         list.forEach { r ->
-            array.put(
-                JSONObject()
-                    .put("id", r.id)
-                    .put("title", r.title)
-                    .put("at", r.triggerAtMillis)
-                    .put("done", r.completed)
-                    .put("mode", r.mode.name)
-            )
+            val o = JSONObject()
+                .put("id", r.id)
+                .put("title", r.title)
+                .put("at", r.triggerAtMillis)
+                .put("done", r.completed)
+                .put("mode", r.mode.name)
+            r.silencedUntilMillis?.let { o.put("silencedUntil", it) }
+            array.put(o)
         }
         return array.toString()
     }

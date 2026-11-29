@@ -71,15 +71,15 @@ object AlarmNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val silencePending = PendingIntent.getService(
-            context, 1, AlarmService.dismissIntent(context),
+            context, 1, AlarmService.silenceIntent(context, spec),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val snoozePending = PendingIntent.getService(
-            context, 2, AlarmService.snoozeIntent(context, AlarmService.DEFAULT_SNOOZE_MINUTES),
+            context, 2, AlarmService.snoozeIntent(context, spec, AlarmService.DEFAULT_SNOOZE_MINUTES),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val donePending = PendingIntent.getService(
-            context, 3, AlarmService.doneIntent(context),
+            context, 3, AlarmService.doneIntent(context, spec),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -100,6 +100,45 @@ object AlarmNotifications {
             .addAction(0, "Silence", silencePending)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    /**
+     * The silent placeholder shown for [AlarmService.SILENCE_GRACE_MILLIS] after Silence. It is
+     * posted on the silent ringing channel and carries no actions, so it can never make a sound,
+     * vibrate or change the reminder. Its id is the reminder's own notification slot, so the
+     * Missed notification at the end of the grace period simply replaces it.
+     */
+    @SuppressLint("MissingPermission")
+    fun showSilenced(context: Context, spec: AlarmSpec) {
+        ensureChannels(context)
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+
+        val openApp = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_RINGING)
+            .setSmallIcon(R.drawable.ic_stat_alarm)
+            .setContentTitle(spec.title)
+            .setContentText("Silenced. Moving to Missed in 1 minute.")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(openApp)
+            // Belt and braces: even if the expiry alarm never runs, the placeholder clears itself.
+            .setTimeoutAfter(AlarmService.SILENCE_GRACE_MILLIS)
+            .build()
+        manager.notify(notificationId(spec), notification)
+    }
+
+    /** Removes this reminder's notification slot (silenced, missed or reminder). */
+    fun cancel(context: Context, spec: AlarmSpec) {
+        NotificationManagerCompat.from(context).cancel(notificationId(spec))
     }
 
     /** A normal reminder notification (for reminders set to "Notification" instead of "Alarm"). */
@@ -134,7 +173,7 @@ object AlarmNotifications {
             .addAction(0, "Done", donePending)
             .addAction(0, "Snooze ${ReminderActionReceiver.SNOOZE_MINUTES} min", snoozePending)
             .build()
-        manager.notify(spec.id.hashCode(), notification)
+        manager.notify(notificationId(spec), notification)
     }
 
     /** A normal notification so an alarm nobody answered is never silently lost. */
@@ -156,6 +195,9 @@ object AlarmNotifications {
             .setAutoCancel(true)
             .setContentIntent(openApp)
             .build()
-        manager.notify(spec.id.hashCode(), notification)
+        manager.notify(notificationId(spec), notification)
     }
+
+    /** One notification slot per reminder, shared by the silenced, missed and reminder posts. */
+    private fun notificationId(spec: AlarmSpec): Int = spec.id.hashCode()
 }

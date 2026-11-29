@@ -28,6 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -56,27 +59,44 @@ class AlarmActivity : ComponentActivity() {
 
         setContent {
             val ringing by AlarmState.ringing.collectAsState()
+            var sawRinging by remember { mutableStateOf(false) }
 
-            // When the alarm stops (dismissed, snoozed, or timed out) this screen closes itself.
+            // Close only after a real alarm appeared and then stopped. On a cold start the flow is
+            // null for a moment even though this screen was launched for a ringing alarm, so
+            // finishing on the first null would close the alarm immediately after process death.
             LaunchedEffect(ringing) {
-                if (ringing == null) finish()
+                if (ringing != null) {
+                    sawRinging = true
+                } else if (sawRinging) {
+                    finish()
+                }
             }
 
             RemindlyTheme(darkTheme = false) {
+                // The live alarm if the service is running, otherwise the one this screen was
+                // opened with, so the buttons act on the right reminder even after Android has
+                // recreated the process.
+                val spec = ringing ?: fromIntent
                 AlarmScreen(
-                    spec = ringing ?: fromIntent,
+                    spec = spec,
                     onDone = {
-                        startService(AlarmService.doneIntent(this))
+                        spec?.let { startService(AlarmService.doneIntent(this, it)) }
                         finish()
                     },
                     onSnooze = {
-                        startService(
-                            AlarmService.snoozeIntent(this, AlarmService.DEFAULT_SNOOZE_MINUTES)
-                        )
+                        spec?.let {
+                            startService(
+                                AlarmService.snoozeIntent(
+                                    this,
+                                    it,
+                                    AlarmService.DEFAULT_SNOOZE_MINUTES
+                                )
+                            )
+                        }
                         finish()
                     },
                     onSilence = {
-                        startService(AlarmService.dismissIntent(this))
+                        spec?.let { startService(AlarmService.silenceIntent(this, it)) }
                         finish()
                     }
                 )
@@ -171,8 +191,8 @@ private fun AlarmScreen(
                 Text("Silence", style = MaterialTheme.typography.titleMedium)
             }
             Text(
-                text = "Silence stops the sound but keeps this reminder open until you mark it done. " +
-                    "It also stops by itself after 60 seconds.",
+                text = "Silence stops the sound and vibration now. The notification stays silent " +
+                    "for one minute, then this reminder moves to Missed unless you mark it done.",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkOnYellow.copy(alpha = 0.8f),
                 modifier = Modifier.fillMaxWidth(),

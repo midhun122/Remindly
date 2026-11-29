@@ -58,6 +58,31 @@ object AlarmScheduler {
     }
 
     /**
+     * One-shot alarm that ends the silent grace period after Silence. It is deliberately not kept
+     * in [AlarmStorage]: it does not ring, so it must never be re-scheduled or reported as missed
+     * after a reboot. Exact when allowed, otherwise inexact so the cleanup still happens.
+     */
+    fun scheduleSilenceExpiry(context: Context, spec: AlarmSpec, atMillis: Long) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val pending = silenceExpiryOperation(context, spec)
+        try {
+            if (canScheduleExact(context)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Exact silence expiry not allowed, using inexact", e)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+        }
+    }
+
+    fun cancelSilenceExpiry(context: Context, id: String) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        alarmManager.cancel(silenceExpiryOperation(context, AlarmSpec(id, "", 0L)))
+    }
+
+    /**
      * Sets every saved alarm again. Called after reboot, app update, clock/timezone change and
      * when the exact-alarm permission is granted again. Alarms whose time already passed while
      * the phone was off are shown as "missed" instead of being silently lost.
@@ -87,4 +112,12 @@ object AlarmScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
+
+    private fun silenceExpiryOperation(context: Context, spec: AlarmSpec): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            ReminderActionReceiver.silenceExpiredIntent(context, spec),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 }
