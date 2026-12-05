@@ -1,5 +1,9 @@
 package com.midhun.remindly.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -31,9 +36,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SelectableDates
@@ -47,6 +55,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +68,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -70,6 +80,11 @@ import com.midhun.remindly.util.dayLabel
 import com.midhun.remindly.util.formatTime
 import com.midhun.remindly.util.millisToDateTime
 import com.midhun.remindly.util.toEpochMillis
+import com.midhun.remindly.voice.ParsedChoice
+import com.midhun.remindly.voice.ReminderSpeechParser
+import com.midhun.remindly.voice.SpeechCapture
+import com.midhun.remindly.voice.SpeechEvent
+import com.midhun.remindly.voice.SpeechLanguage
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -110,6 +125,100 @@ fun ReminderSheet(
     var recurrence by remember { mutableStateOf(existing?.recurrence ?: Recurrence.None) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+
+    // Voice input fills the same editable fields below; it never calls onSave by itself.
+    val context = LocalContext.current
+    var listening by remember { mutableStateOf(false) }
+    var heardText by remember { mutableStateOf("") }
+    var transcript by remember { mutableStateOf("") }
+    var voiceMessage by remember { mutableStateOf<String?>(null) }
+    var reviewNote by remember { mutableStateOf<String?>(null) }
+    var languageTag by remember { mutableStateOf(SpeechLanguage.current(context)) }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+
+    fun applyChoice(choice: ParsedChoice) {
+        title = choice.parsed.title
+        dateTime = millisToDateTime(choice.parsed.triggerAtMillis)
+        recurrence = choice.parsed.recurrence
+        transcript = choice.text
+        voiceMessage = "Heard: “${choice.text}”"
+        reviewNote = if (choice.parsed.missing.isEmpty()) {
+            "Review the details, then use the button below to save."
+        } else {
+            "Not understood: ${choice.parsed.missing.joinToString(", ")}. " +
+                "Please check these fields before saving."
+        }
+    }
+
+    fun applyTranscript(text: String) {
+        val choice = ReminderSpeechParser.parseCandidates(listOf(text), System.currentTimeMillis())
+        if (choice == null) {
+            voiceMessage = "I couldn't understand that text. Check it and try again."
+        } else {
+            applyChoice(choice)
+        }
+    }
+
+    val capture = remember {
+        SpeechCapture(context.applicationContext) { event ->
+            when (event) {
+                SpeechEvent.Listening -> {
+                    listening = true
+                    voiceMessage = "Listening…"
+                    reviewNote = null
+                }
+                is SpeechEvent.Partial -> heardText = event.text
+                is SpeechEvent.Result -> {
+                    listening = false
+                    heardText = ""
+                    val choice = ReminderSpeechParser.parseCandidates(
+                        event.candidates,
+                        System.currentTimeMillis()
+                    )
+                    if (choice == null) {
+                        voiceMessage = "I couldn't understand that reminder. Try again."
+                    } else {
+                        applyChoice(choice)
+                    }
+                }
+                is SpeechEvent.Failure -> {
+                    listening = false
+                    heardText = ""
+                    voiceMessage = event.message
+                }
+            }
+        }
+    }
+    DisposableEffect(capture) { onDispose { capture.stop() } }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            capture.start()
+        } else {
+            voiceMessage = "Microphone permission is needed to dictate a reminder."
+        }
+    }
+
+    fun startVoice() {
+        if (listening) {
+            capture.stop()
+            listening = false
+            heardText = ""
+            voiceMessage = null
+            return
+        }
+        if (!capture.isAvailable()) {
+            voiceMessage = "Speech recognition is not available on this phone."
+            return
+        }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            capture.start()
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val weeklyNeedsDay = recurrence is Recurrence.Weekly &&
         (recurrence as Recurrence.Weekly).daysOfWeek.isEmpty()
@@ -175,6 +284,15 @@ fun ReminderSheet(
                     },
                     textStyle = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
+                    trailingIcon = {
+                        IconButton(onClick = { startVoice() }) {
+                            Icon(
+                                Icons.Outlined.Mic,
+                                contentDescription = if (listening) "Stop listening" else "Dictate reminder",
+                                tint = if (listening) colors.primary else colors.onSurfaceVariant
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Done
@@ -191,6 +309,99 @@ fun ReminderSheet(
                     )
                 )
                 HorizontalDivider(color = colors.outlineVariant)
+                // Sits directly under the microphone button, marking voice capture as beta.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        text = "Beta",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (listening) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Listening… speak your reminder",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary
+                        )
+                        TextButton(onClick = { startVoice() }) {
+                            Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                if (heardText.isNotBlank()) {
+                    Text(
+                        text = "Heard so far: $heardText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                voiceMessage?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                reviewNote?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                if (transcript.isNotBlank()) {
+                    TextField(
+                        value = transcript,
+                        onValueChange = { transcript = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Heard text — edit if wrong", style = MaterialTheme.typography.bodySmall) },
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceVariant,
+                            unfocusedContainerColor = colors.surfaceVariant,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedTextColor = colors.onSurface,
+                            unfocusedTextColor = colors.onSurface
+                        )
+                    )
+                    TextButton(onClick = { applyTranscript(transcript) }) {
+                        Text("Apply edited text", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { languageMenuExpanded = true }) {
+                        Text(
+                            "Speech language: ${SpeechLanguage.label(languageTag)}",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = languageMenuExpanded,
+                        onDismissRequest = { languageMenuExpanded = false }
+                    ) {
+                        SpeechLanguage.options.forEach { (tag, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
+                                onClick = {
+                                    languageTag = tag
+                                    SpeechLanguage.save(context, tag)
+                                    languageMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Dictation is handled by your phone's speech service. It may need internet " +
+                        "and send audio to that provider.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
             }
 
             val quickPicks = listOf(

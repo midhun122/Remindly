@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Empty splash icon: Android 12+ otherwise falls back to the launcher icon, which shows a
+     static logo before our Compose animation starts. This keeps the native layer truly blank. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@android:color/transparent" />
+</shape>

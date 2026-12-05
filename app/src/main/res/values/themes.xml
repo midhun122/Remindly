@@ -6,4 +6,12 @@
     <style name="Theme.Remindly" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
+
+    <!-- Native launch surface is intentionally blank: the r. only appears in the Compose
+         animation, so the user never sees a static logo followed by the same logo animating. -->
+    <style name="Theme.Remindly.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.Remindly</item>
+    </style>
 </resources>
